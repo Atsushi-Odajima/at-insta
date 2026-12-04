@@ -1,0 +1,2 @@
+# Preserve Windows batch line endings in both checkouts and source ZIPs.
+*.cmd -text whitespace=cr-at-eol
