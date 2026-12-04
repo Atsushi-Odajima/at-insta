@@ -11,6 +11,15 @@ from .core import Invalid, now
 SERVICE = 'In Script / Gmail'
 
 
+def has_sent_label(metadata):
+    labels = re.search(rb'X-GM-LABELS \(((?:[^"()]|"(?:\\.|[^"\\])*")*)\)', metadata)
+    if not labels:
+        return False
+    # Gmail uses either an IMAP atom or a quoted string with an escaped backslash.
+    tokens = re.findall(rb'"(?:\\.|[^"\\])*"|[^ \t"]+', labels[1])
+    return rb'\Sent' in tokens or rb'"\\Sent"' in tokens
+
+
 def save_password(account, password):
     password = password.replace(' ', '')
     if not re.fullmatch('[a-zA-Z]{16}', password):
@@ -61,7 +70,7 @@ def fetch(store):
             size = re.search(rb'RFC822.SIZE (\d+)', header)
             # This workflow sends to self. Gmail's server-side Sent label prevents
             # an external message with a forged From header from being published.
-            if not re.search(rb'X-GM-LABELS \([^)]*\\Sent(?:[ )])', header):
+            if not has_sent_label(header):
                 continue
             if not match or not size or int(size[1]) > 25 * 1024 * 1024:
                 continue
