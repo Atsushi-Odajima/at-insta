@@ -4,6 +4,7 @@ import io
 import json
 import os
 import socket
+import sys
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -12,6 +13,34 @@ from PIL import Image, ImageDraw
 from werkzeug.security import generate_password_hash
 
 from .core import ACCOUNT, Store, now
+
+MIN_ADMIN_PASSWORD_LENGTH = 5
+
+
+def setup_password(root):
+    print(f'In Script / 管理パスワードの設定（{MIN_ADMIN_PASSWORD_LENGTH}文字以上）')
+    masked_input = sys.version_info >= (3, 14)
+    if masked_input:
+        print('入力した文字は * で表示されます。入力後に Enter を押してください。')
+    else:
+        print('入力中は画面に何も表示されません。そのまま入力して Enter を押してください。')
+    options = {'echo_char': '*'} if masked_input else {}
+
+    try:
+        while True:
+            password = getpass.getpass('パスワード: ', **options)
+            if len(password) < MIN_ADMIN_PASSWORD_LENGTH:
+                print(f'{MIN_ADMIN_PASSWORD_LENGTH}文字以上で入力してください。')
+                continue
+            confirmation = getpass.getpass('確認（同じパスワード）: ', **options)
+            if password == confirmation:
+                break
+            print('確認の入力が一致しません。もう一度入力してください。')
+    except (KeyboardInterrupt, EOFError):
+        raise SystemExit('\nパスワード設定を中断しました。') from None
+
+    (root / 'admin.hash').write_text(generate_password_hash(password), encoding='ascii')
+    print('設定しました。次は「起動.cmd」を実行してください。')
 
 
 def main():
@@ -24,12 +53,7 @@ def main():
     root = Path(args.data).resolve()
     store = Store(root)
     if args.command == 'setup':
-        print('In Script / 管理パスワードの設定（12文字以上）')
-        password = getpass.getpass('パスワード: ')
-        if len(password) < 12 or password != getpass.getpass('確認: '):
-            raise SystemExit('12文字以上、同じパスワードを2回入力してください。')
-        (root / 'admin.hash').write_text(generate_password_hash(password), encoding='ascii')
-        print('設定しました。次は「起動.cmd」を実行してください。')
+        setup_password(root)
     elif args.command == 'serve':
         if not (root / 'admin.hash').exists():
             raise SystemExit('先にセットアップ.cmdを実行してください。')
