@@ -10,6 +10,7 @@ from functools import wraps
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash
 
 from . import mailbox, publisher
@@ -20,6 +21,11 @@ LABELS = dict(pending='投稿待ち', running='実行中', success='公開済み
               unknown='結果不明', needs_user='手動対応待ち', failed='失敗', cancelled='キャンセル')
 
 
+class InScriptSession(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app):
+        return request.is_secure or super().get_cookie_secure(app)
+
+
 def create_app(root=None, testing=False):
     root = Path(root or os.environ.get('INSCRIPT_DATA', 'data')).resolve()
     store = Store(root)
@@ -27,6 +33,7 @@ def create_app(root=None, testing=False):
     if not secret.exists():
         secret.write_text(secrets.token_hex(32), encoding='ascii')
     app = Flask(__name__)
+    app.session_interface = InScriptSession()
     app.config.update(SECRET_KEY=secret.read_text(), MAX_CONTENT_LENGTH=25*1024*1024,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                       SESSION_COOKIE_SECURE=os.environ.get('INSCRIPT_HTTPS') == '1',
@@ -37,7 +44,7 @@ def create_app(root=None, testing=False):
 
     @app.before_request
     def protect():
-        if request.endpoint == 'static':
+        if request.endpoint in ('static', 'health'):
             return
         if request.endpoint != 'login' and not session.get('authenticated'):
             if request.path.startswith('/api/'):
@@ -64,6 +71,10 @@ def create_app(root=None, testing=False):
     @app.errorhandler(413)
     def too_large(exc):
         return jsonify(error='ファイルサイズが上限を超えています。'), 413
+
+    @app.get('/health')
+    def health():
+        return 'In Script', 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
     @app.route('/login', methods=['GET', 'POST'])
     def login():

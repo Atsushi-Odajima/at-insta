@@ -1,10 +1,12 @@
 import argparse
+import _thread
 import getpass
 import io
 import json
 import os
 import socket
 import sys
+import threading
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -45,12 +47,23 @@ def setup_password(root):
 
 def main():
     parser = argparse.ArgumentParser(description='In Script')
-    parser.add_argument('command', choices=['setup', 'serve', 'sample', 'instagram-login'])
+    parser.add_argument('command', choices=['setup', 'serve', 'sample', 'instagram-login', 'desktop', 'private-setup'])
     parser.add_argument('--data', default=os.environ.get('INSCRIPT_DATA', 'data'))
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--private-proxy', action='store_true')
+    parser.add_argument('--managed', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = Path(args.data).resolve()
+    if args.command == 'desktop':
+        from .desktop import run
+        run(root)
+        return
+    if args.command == 'private-setup':
+        from .private_access import setup_private_access
+        setup_private_access()
+        input('Enterを押すと設定ウィンドウを閉じます。')
+        return
     store = Store(root)
     if args.command == 'setup':
         setup_password(root)
@@ -58,15 +71,34 @@ def main():
         if not (root / 'admin.hash').exists():
             raise SystemExit('先にセットアップ.cmdを実行してください。')
         from .web import create_app
-        from waitress import serve
+        from waitress import create_server
+        proxy = {}
+        if args.private_proxy:
+            if args.host != '127.0.0.1':
+                parser.error('--private-proxy requires --host 127.0.0.1')
+            proxy = dict(trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'})
         # One server/worker per data directory; guard startup recovery as well.
         with portalocker.Lock(str(root / 'server.lock'), timeout=1):
             app = create_app(root)
-            app.extensions['engine'].start()
+            server = create_server(app, host=args.host, port=args.port, threads=6, asyncore_loop_timeout=1, **proxy)
+            engine = app.extensions['engine']
+            engine.start()
             print(f'In Script: http://127.0.0.1:{args.port}')
             if args.host == '0.0.0.0':
                 print('LAN公開モードです。信頼できるネットワークのみで使用してください。')
-            serve(app, host=args.host, port=args.port, threads=6)
+            if args.managed:
+                def stop_when_desktop_exits():
+                    sys.stdin.buffer.read(1)
+                    engine.stop_event.set()
+                    _thread.interrupt_main()
+
+                threading.Thread(target=stop_when_desktop_exits, daemon=True).start()
+            try:
+                server.run()
+            finally:
+                server.close()
+                engine.stop_event.set()
+                engine.thread.join(timeout=10)
     elif args.command == 'sample':
         day = now().date().isoformat()
         msg = EmailMessage()
