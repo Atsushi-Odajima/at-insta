@@ -1,0 +1,20 @@
+{
+  "verified_by_operator": false,
+  "account": "REPLACE_WITH_ACTUAL_ACCOUNT",
+  "feed": {
+    "account_marker": "",
+    "blocked": [],
+    "steps": [],
+    "ready": "",
+    "submit": "",
+    "success": ""
+  },
+  "story": {
+    "account_marker": "",
+    "blocked": [],
+    "steps": [],
+    "ready": "",
+    "submit": "",
+    "success": ""
+  }
+}
